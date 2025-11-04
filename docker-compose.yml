@@ -1,0 +1,74 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:7.0
+    container_name: kumud-mongodb
+    environment:
+      MONGO_INITDB_DATABASE: kumud
+    volumes:
+      - mongodb-data:/data/db
+      - mongodb-config:/data/configdb
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: infra/docker/dockerfile
+    container_name: kumud-backend
+    environment:
+      PORT: 4000
+      DB_URL: mongodb://mongodb:27017/kumud
+      FRONTEND_URL: http://frontend
+      SAME_SITE: lax
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-access_secret_change_me}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-refresh_secret_change_me}
+      JWT_ACCESS_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 7d
+      NODE_ENV: production
+      ALLOWED_ORIGINS: http://frontend,http://frontend:80
+    expose:
+      - "4000"
+    volumes:
+      - backend-uploads:/app/uploads
+      - backend-logs:/app/logs
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - app-network
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./client
+      dockerfile: dockerfile
+      args:
+        VITE_API_BASEURL: /api/v1
+    container_name: kumud-frontend
+    ports:
+      - "8000:80"
+    depends_on:
+      - backend
+    networks:
+      - app-network
+    restart: unless-stopped
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  mongodb-data:
+  mongodb-config:
+  backend-uploads:
+  backend-logs:
+
